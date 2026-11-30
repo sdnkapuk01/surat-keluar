@@ -22,7 +22,7 @@
 
   <script>
     const PORTAL_URL = 'https://sdnkapuk01.github.io/hebat/';
-    const MODULE_KEY = 'surat-keluar'; // Ubah sesuai modul: 'kesiswaan', 'surat-masuk', 'surat-keluar', 'generator-soal'
+    const MODULE_KEY = 'surat-keluar';
     const GAS_APP_URL = 'https://script.google.com/macros/s/AKfycbzJc2vH9JskTD_oIC9D9xKk6j7tlS64-7eQlBg-dioaYsfPNIXQI2erfBkpUAxK9n_R/exec';
 
     (function initSecureIframe() {
@@ -44,7 +44,14 @@
 
         // Cek hak akses modul untuk operator
         const allowed = Array.isArray(session.allowedModules) ? session.allowedModules : ['ALL'];
-        if (session.role !== 'admin' && !allowed.includes('ALL') && !allowed.includes(MODULE_KEY)) {
+        const allowedLower = allowed.map(m => String(m).trim().toLowerCase());
+        if (
+          session.role !== 'admin' &&
+          !allowedLower.includes('all') &&
+          !allowedLower.includes(MODULE_KEY) &&
+          !allowedLower.includes('surat_keluar') &&
+          !allowedLower.includes('persuratan')
+        ) {
           container.innerHTML = `
             <div class="guard-msg">
               <div>
@@ -63,13 +70,40 @@
         targetUrl.searchParams.set('user', session.username);
         targetUrl.searchParams.set('nama', session.nama);
 
-        container.innerHTML = `
-          <iframe
-            src="${targetUrl.toString()}"
-            title="Surat Keluar - SDN Kapuk 01"
-            allow="clipboard-read; clipboard-write; camera; microphone"
-            loading="eager"
-          ></iframe>`;
+        const iframe = document.createElement('iframe');
+        iframe.src = targetUrl.toString();
+        iframe.title = 'Surat Keluar - SDN Kapuk 01';
+        iframe.setAttribute('allow', 'clipboard-read; clipboard-write; camera; microphone');
+        iframe.loading = 'eager';
+
+        // Kirim ulang token via postMessage begitu iframe selesai dimuat
+        iframe.onload = function() {
+          if (iframe.contentWindow) {
+            iframe.contentWindow.postMessage({
+              type: 'PORTAL_AUTH_TOKEN',
+              token: session.token,
+              role: session.role,
+              user: session.username,
+              nama: session.nama
+            }, '*');
+          }
+        };
+
+        // Balas permintaan token apabila iframe meminta melalui postMessage
+        window.addEventListener('message', function(event) {
+          if (event && event.data && event.data.type === 'REQUEST_PORTAL_TOKEN' && iframe.contentWindow) {
+            iframe.contentWindow.postMessage({
+              type: 'PORTAL_AUTH_TOKEN',
+              token: session.token,
+              role: session.role,
+              user: session.username,
+              nama: session.nama
+            }, '*');
+          }
+        });
+
+        container.innerHTML = '';
+        container.appendChild(iframe);
       } catch (e) {
         window.location.replace(PORTAL_URL);
       }
